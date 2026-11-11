@@ -1,0 +1,18 @@
+rules_version = '2';
+
+// Softmax Forms: all data access goes through the Next.js API (firebase-admin),
+// which bypasses these rules. The browser may only read its OWN user document.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /users/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow write: if false;
+    }
+
+    // forms, forms/{id}/responses, private/{uid} (Google tokens) -> server only
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
