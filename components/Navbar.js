@@ -11,7 +11,7 @@ export default function Navbar({ variant = 'site' }) {
     <header className={`nav ${variant === 'app' ? 'nav-app' : ''}`}>
       <div className="container nav-inner">
         <Link href={variant === 'app' ? '/dashboard' : '/'} aria-label="Softmax Forms home">
-          <Logo />
+          <Logo size={42} />
         </Link>
 
         {variant === 'site' && (
