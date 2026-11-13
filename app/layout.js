@@ -5,14 +5,13 @@ import ToastProvider from '@/components/Toast';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'swap' });
 const jakarta = Plus_Jakarta_Sans({ subsets: ['latin'], variable: '--font-display', display: 'swap' });
-
 export const metadata = {
   title: {
-    default: 'Softmax Forms — forms that fill your Google Sheet',
+    default: 'Softmax Forms — forms built by AI, shared in seconds',
     template: '%s · Softmax Forms',
   },
   description:
-    'Build beautiful forms and surveys, collect responses straight into your own Google Sheet, control sign-in & captcha, and embed anywhere.',
+    'Describe a form in plain words and let AI build it. Collect responses, control sign-in and captcha, and embed anywhere — in one place.',
 };
 
 export const viewport = {
