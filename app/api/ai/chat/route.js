@@ -2,12 +2,19 @@ import { NextResponse } from 'next/server';
 import { ApiError, handle, requireUser } from '@/lib/server';
 import { ollamaChat } from '@/lib/ollama';
 import { getOwnedForm, listResponses } from '@/lib/forms';
+import { requireUserCapability } from '@/lib/plans';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+export const maxDuration = 60;
 
 export const POST = handle(async (req) => {
   const user = await requireUser(req);
+  await requireUserCapability(
+    user.uid,
+    'canUseAi',
+    'Upgrade your plan to use Softmax AI Assistant (or enable AI for Free plan in Admin Console).'
+  );
   const body = await req.json().catch(() => ({}));
   const message = String(body.message || '').slice(0, 4000);
   if (!message.trim()) throw new ApiError(400, 'Message is required.');

@@ -1,5 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useAuth } from '../AuthProvider';
 import { useToast } from '../Toast';
 
 function CopyBox({ label, value, rows = 3, onCopy }) {
@@ -15,6 +17,8 @@ function CopyBox({ label, value, rows = 3, onCopy }) {
 }
 
 export default function SharePanel({ form }) {
+  const { profile, activePlan } = useAuth();
+  const canEmbed = !!(profile?.isAdmin || activePlan?.features?.canEmbedWebsite);
   const toast = useToast();
   const [origin, setOrigin] = useState('');
   const [height, setHeight] = useState(700);
@@ -46,6 +50,21 @@ export default function SharePanel({ form }) {
     }
   }
 
+  async function shareAnywhere() {
+    const text = `Please fill out "${form.title || 'this form'}": ${link}`;
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({ title: form.title || 'Softmax Form', text, url: link });
+        return;
+      } catch {
+        /* fallback to copy */
+      }
+    }
+    copy(text);
+  }
+
+  const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(`Please fill out "${form.title || 'this form'}": ${link}`)}`;
+
   return (
     <div className="editor-col">
       <section className="panel">
@@ -54,15 +73,28 @@ export default function SharePanel({ form }) {
         <div className="link-row">
           <input className="input" readOnly value={link} onFocus={(e) => e.target.select()} />
           <button className="btn btn-primary" onClick={() => copy(link)}>Copy link</button>
+          <a className="btn btn-ghost" href={whatsappUrl} target="_blank" rel="noreferrer">WhatsApp</a>
+          <button type="button" className="btn btn-ghost" onClick={shareAnywhere}>Share</button>
           <a className="btn btn-ghost" href={link} target="_blank" rel="noreferrer">Open ↗</a>
         </div>
       </section>
 
       <section className="panel">
         <h3>🌐 Embed on your website</h3>
-        <p className="muted">Paste this iframe code into any website, blog or page builder.</p>
+        {!canEmbed ? (
+          <div className="banner banner-warn" style={{ marginTop: 10 }}>
+            <div className="banner-icon">🔒</div>
+            <div className="banner-text">
+              <b>Website embed code requires a plan upgrade</b>
+              <span>Upgrade your plan or enable Website Embed in Admin Console to embed forms via iframe.</span>
+            </div>
+            <Link href="/plans" className="btn btn-primary btn-sm">View Plans</Link>
+          </div>
+        ) : (
+          <>
+            <p className="muted">Paste this iframe code into any website, blog or page builder.</p>
 
-        <label className="field inline">
+            <label className="field inline">
           <span className="label">Height (px)</span>
           <input
             className="input input-sm"
@@ -83,6 +115,8 @@ export default function SharePanel({ form }) {
             ⚠️ This form requires sign-in. Email/password sign-in works inside an iframe; the Google popup may be
             blocked by some browsers, so a “open in new tab” fallback is shown to visitors.
           </p>
+        )}
+          </>
         )}
       </section>
 

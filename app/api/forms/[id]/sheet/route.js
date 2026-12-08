@@ -3,12 +3,18 @@ import { db } from '@/lib/firebaseAdmin';
 import { ApiError, handle, requireUser } from '@/lib/server';
 import { getUserAuth, createSheet, explainGoogleError } from '@/lib/google';
 import { getOwnedForm, buildHeaders, listResponses, rebuildSheet } from '@/lib/forms';
+import { requireUserCapability } from '@/lib/plans';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 export const POST = handle(async (req, ctx) => {
   const user = await requireUser(req);
+  await requireUserCapability(
+    user.uid,
+    'canUseLocalStorageSync',
+    'Upgrade your plan to enable Local Storage / Spreadsheet sync.'
+  );
   const { id } = await ctx.params;
   const body = await req.json().catch(() => ({}));
   const form = await getOwnedForm(id, user.uid);

@@ -30,25 +30,30 @@ export const authMessage = (e) =>
 export default function AuthProvider({ children }) {
   const [user, setUser] = useState(null); // Firebase user
   const [profile, setProfile] = useState(null); // users/{uid} doc
+  const [activePlan, setActivePlan] = useState(null); // effective plan + features
+  const [plans, setPlans] = useState([]);
+  const [paymentConfig, setPaymentConfig] = useState(null);
   const [approvalStatus, setApprovalStatus] = useState('loading'); // loading | pending | approved | rejected
   const [loading, setLoading] = useState(true);
 
-  // Fetch / refresh profile + approval status
+  // Fetch / refresh profile + approval status + plan facilities
   const syncProfile = useCallback(async () => {
     try {
       const res = await apiFetch('/api/me', { method: 'POST', body: {} });
       setProfile(res.profile);
-      if (res.profile?.approved) {
-        setApprovalStatus('approved');
-      } else if (res.profile?.rejected) {
+      setActivePlan(res.activePlan || null);
+      setPlans(res.plans || []);
+      setPaymentConfig(res.paymentConfig || null);
+      if (res.profile?.rejected) {
         setApprovalStatus('rejected');
-      } else {
+      } else if (res.profile?.approved === false) {
         setApprovalStatus('pending');
+      } else {
+        setApprovalStatus('approved');
       }
       return res.profile;
     } catch (e) {
       console.error('Could not sync profile', e);
-      // If /api/me fails (e.g. user doc missing), assume pending until they re-auth
       return null;
     }
   }, []);
@@ -62,6 +67,7 @@ export default function AuthProvider({ children }) {
           await syncProfile();
         } else {
           setProfile(null);
+          setActivePlan(null);
           setApprovalStatus('loading');
         }
         setLoading(false);
@@ -77,13 +83,16 @@ export default function AuthProvider({ children }) {
     () => ({
       user,
       profile,
+      activePlan,
+      plans,
+      paymentConfig,
       approvalStatus,
       loading,
       refreshProfile: syncProfile,
       loginGoogle: () => signInWithPopup(getAuthInstance(), getGoogleProvider()),
       logout: () => signOut(getAuthInstance()),
     }),
-    [user, profile, approvalStatus, loading, syncProfile]
+    [user, profile, activePlan, plans, paymentConfig, approvalStatus, loading, syncProfile]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -3,9 +3,11 @@ import { handle, requireUser } from '@/lib/server';
 import { ollamaChat } from '@/lib/ollama';
 import { sanitizeFields } from '@/lib/forms';
 import { FIELD_TYPES } from '@/lib/shared';
+import { requireUserCapability } from '@/lib/plans';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+export const maxDuration = 60;
 
 const SYSTEM_PROMPT = `You are a form generator. Given a user's description, output ONLY a valid JSON object (no markdown, no backticks, no explanation) with this exact shape:
 
@@ -32,7 +34,8 @@ Rules:
 - Output ONLY the JSON object. No other text.`;
 
 export const POST = handle(async (req) => {
-  await requireUser(req);
+  const user = await requireUser(req);
+  await requireUserCapability(user.uid, 'canUseAi', 'Your current plan does not include AI form builder. Upgrade to Gold or Platinum.');
   const body = await req.json().catch(() => ({}));
   const prompt = String(body.prompt || '').slice(0, 2000);
   if (!prompt.trim()) {

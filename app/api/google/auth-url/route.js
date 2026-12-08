@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { handle, requireUser, signState } from '@/lib/server';
-import { newOAuthClient, GOOGLE_SCOPES } from '@/lib/google';
+import { newOAuthClient, appUrl, GOOGLE_SCOPES } from '@/lib/google';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -14,8 +14,15 @@ export const POST = handle(async (req) => {
       { status: 500 }
     );
   }
-  const state = signState({ uid: user.uid, exp: Date.now() + 10 * 60 * 1000 });
-  const url = newOAuthClient().generateAuthUrl({
+  const origin = appUrl(req);
+  const redirectUri = `${origin}/api/google/callback`;
+  const state = signState({
+    uid: user.uid,
+    origin,
+    redirectUri,
+    exp: Date.now() + 10 * 60 * 1000,
+  });
+  const url = newOAuthClient(redirectUri).generateAuthUrl({
     access_type: 'offline',
     prompt: 'consent', // always returns a refresh_token
     scope: GOOGLE_SCOPES,

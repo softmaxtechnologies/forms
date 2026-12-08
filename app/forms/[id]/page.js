@@ -3,15 +3,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import Logo from '@/components/Logo';
+import Modal from '@/components/Modal';
 import QuestionCard from '@/components/editor/QuestionCard';
 import SettingsPanel from '@/components/editor/SettingsPanel';
 import ResponsesPanel from '@/components/editor/ResponsesPanel';
 import SharePanel from '@/components/editor/SharePanel';
+import ThemePicker from '@/components/editor/ThemePicker';
 import AiChatPanel from '@/components/ai/AiChatPanel';
 import { useAuth } from '@/components/AuthProvider';
 import { useToast } from '@/components/Toast';
-import { apiFetch } from '@/lib/api';
-import { FIELD_TYPES, OPTION_TYPES, genId, newField } from '@/lib/shared';
+import { apiFetch, uploadFormData } from '@/lib/api';
+import { DEFAULT_THEME, FIELD_TYPES, FORM_THEMES, OPTION_TYPES, genId, newField } from '@/lib/shared';
 
 const TABS = [
   { key: 'questions', label: 'Questions' },
@@ -31,12 +33,23 @@ export default function FormEditorPage() {
   const { id } = useParams();
   const router = useRouter();
   const toast = useToast();
-  const { user, loading } = useAuth();
+  const { user, profile, activePlan, loading } = useAuth();
+  const canCustomThemes = !!(profile?.isAdmin || activePlan?.features?.canUseCustomThemes);
+  const canLocationField = !!(profile?.isAdmin || activePlan?.features?.canUseLocationField);
+  const canPaymentField = !!(profile?.isAdmin || activePlan?.features?.canUsePaymentField);
+  const canFileField = !!(profile?.isAdmin || activePlan?.features?.canUseFileUpload);
+  const canUseAi = !!(profile?.isAdmin || activePlan?.features?.canUseAi);
+  const canEditForms = !!(profile?.isAdmin || !activePlan || activePlan.features?.canEditForms);
 
   const [form, setForm] = useState(null);
   const [notFound, setNotFound] = useState('');
   const [tab, setTab] = useState('questions');
   const [saveState, setSaveState] = useState('saved');
+  const [themeOpen, setThemeOpen] = useState(false);
+  const [aiAddOpen, setAiAddOpen] = useState(false);
+  const [aiAddPrompt, setAiAddPrompt] = useState('');
+  const [aiAddBusy, setAiAddBusy] = useState(false);
+  const [aiAddErr, setAiAddErr] = useState('');
 
   const formRef = useRef(null);
   const dirtyRef = useRef(false);
@@ -67,6 +80,12 @@ export default function FormEditorPage() {
   const save = useCallback(async () => {
     const f = formRef.current;
     if (!f) return;
+    if (activePlan && !activePlan.features?.canEditForms) {
+      dirtyRef.current = true;
+      setSaveState('error');
+      toast('Plan expired — Upgrade your plan to edit or publish forms. Old forms & responses are still readable.', 'error');
+      return;
+    }
     dirtyRef.current = false;
     setSaveState('saving');
     try {
@@ -75,6 +94,8 @@ export default function FormEditorPage() {
         body: {
           title: f.title,
           description: f.description,
+          headerImageUrl: f.headerImageUrl || null,
+          headerImageDriveId: f.headerImageDriveId || null,
           fields: f.fields,
           settings: f.settings,
           theme: f.theme,
@@ -87,7 +108,7 @@ export default function FormEditorPage() {
       setSaveState('error');
       toast(e.message, 'error');
     }
-  }, [id, toast]);
+  }, [activePlan, canLocationField, canCustomThemes, id, toast]);
 
   useEffect(() => {
     saveRef.current = save;
@@ -126,9 +147,42 @@ export default function FormEditorPage() {
     setForm((f) => ({ ...f, settings: { ...f.settings, ...patch } }));
     markDirty();
   };
-  const setTheme = (color) => {
-    setForm((f) => ({ ...f, theme: { ...f.theme, color } }));
+  const setTheme = (patch) => {
+    const next = typeof patch === 'string' ? { color: patch } : patch;
+    setForm((f) => ({ ...f, theme: { ...DEFAULT_THEME, ...(f.theme || {}), ...next } }));
     markDirty();
+  };
+
+  const uploadMediaImage = async (file) => {
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await uploadFormData(`/api/forms/${id}/media`, fd);
+      toast('Image saved to Local Drive ✓', 'success');
+      return res;
+    } catch (e) {
+      toast(e.message, 'error');
+      return null;
+    }
+  };
+
+  const [headerImgBusy, setHeaderImgBusy] = useState(false);
+  const pickHeaderImage = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setHeaderImgBusy(true);
+    try {
+      const uploaded = await uploadMediaImage(file);
+      if (uploaded?.imageUrl) {
+        patchForm({
+          headerImageUrl: uploaded.imageUrl,
+          headerImageDriveId: uploaded.fileId || '',
+        });
+      }
+    } finally {
+      setHeaderImgBusy(false);
+    }
   };
 
   const changeField = (fid, patch) => {
@@ -137,12 +191,42 @@ export default function FormEditorPage() {
   };
 
   const changeType = (fid, type) => {
+    if (type === 'location' && !canLocationField) {
+      toast('Map / GPS Location question requires a plan upgrade.', 'info');
+      return;
+    }
+    if (type === 'payment' && !canPaymentField) {
+      toast('Collect UPI Payment question requires a plan upgrade.', 'info');
+      return;
+    }
+    if (type === 'file' && !canFileField) {
+      toast('File upload question requires a plan upgrade.', 'info');
+      return;
+    }
     setForm((f) => ({
       ...f,
       fields: f.fields.map((x) => {
         if (x.id !== fid) return x;
         const next = { ...x, type };
         if (OPTION_TYPES.includes(type) && !(x.options && x.options.length)) next.options = ['Option 1', 'Option 2'];
+        if (type === 'file' && !next.maxSizeMb) {
+          next.maxSizeMb = 5;
+          next.allowedFileTypes = next.allowedFileTypes || 'all';
+        }
+        if (type === 'scale' && !next.scaleMax) {
+          next.scaleMax = 5;
+          next.scaleMinLabel = next.scaleMinLabel || 'Low';
+          next.scaleMaxLabel = next.scaleMaxLabel || 'High';
+        }
+        if (type === 'payment') {
+          next.upiId = next.upiId ?? '';
+          next.payeeName = next.payeeName ?? '';
+          next.paymentNote = next.paymentNote ?? '';
+          next.amountMode = next.amountMode === 'custom' ? 'custom' : 'fixed';
+          next.amount = Number(next.amount) > 0 ? Number(next.amount) : 100;
+          next.proofMode = next.proofMode || 'either';
+        }
+        if (type === 'section') next.required = false;
         return next;
       }),
     }));
@@ -150,9 +234,50 @@ export default function FormEditorPage() {
   };
 
   const addField = (type) => {
+    if (type === 'location' && !canLocationField) {
+      toast('Map / GPS Location question requires a plan upgrade.', 'info');
+      return;
+    }
+    if (type === 'payment' && !canPaymentField) {
+      toast('Collect UPI Payment question requires a plan upgrade.', 'info');
+      return;
+    }
+    if (type === 'file' && !canFileField) {
+      toast('File upload question requires a plan upgrade.', 'info');
+      return;
+    }
     setForm((f) => ({ ...f, fields: [...f.fields, newField(type)] }));
     markDirty();
     setTimeout(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }), 50);
+  };
+
+  const addFieldsWithAi = async () => {
+    const prompt = aiAddPrompt.trim();
+    if (!prompt || aiAddBusy || !form) return;
+    setAiAddErr('');
+    setAiAddBusy(true);
+    try {
+      const res = await apiFetch('/api/ai/add-fields', {
+        method: 'POST',
+        body: {
+          prompt,
+          title: form.title,
+          existingFields: form.fields.map((f) => ({ type: f.type, label: f.label })),
+        },
+      });
+      if (Array.isArray(res.fields) && res.fields.length) {
+        setForm((f) => ({ ...f, fields: [...f.fields, ...res.fields] }));
+        markDirty();
+        toast(`Added ${res.fields.length} question${res.fields.length === 1 ? '' : 's'} with AI ✓`, 'success');
+        setAiAddOpen(false);
+        setAiAddPrompt('');
+        setTimeout(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }), 80);
+      }
+    } catch (e) {
+      setAiAddErr(e.message);
+    } finally {
+      setAiAddBusy(false);
+    }
   };
 
   const removeField = (fid) => {
@@ -231,6 +356,21 @@ export default function FormEditorPage() {
             <i /> {SAVE_LABEL[saveState]}
           </button>
 
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm editor-theme-btn"
+            onClick={() => {
+              if (!canCustomThemes) {
+                toast('Custom form design & themes require a plan upgrade.', 'info');
+                return;
+              }
+              setThemeOpen(true);
+            }}
+            title="Change form design & theme"
+          >
+            🎨 <span className="hide-xs">{FORM_THEMES.find((t) => t.key === (form.theme?.style || 'classic'))?.name || 'Theme'}{!canCustomThemes ? ' 🔒' : ''}</span>
+          </button>
+
           <a className="btn btn-ghost btn-sm" href={`/f/${id}`} target="_blank" rel="noreferrer">
             Preview ↗
           </a>
@@ -258,9 +398,34 @@ export default function FormEditorPage() {
       </header>
 
       <main className="container editor-main">
+        {activePlan && (!activePlan.features?.canEditForms || !activePlan.features?.canCollectResponses) && (
+          <div className="banner-warn" style={{ marginBottom: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+            <div>
+              <b>Plan expired</b> — Old form questions and response data can still be read, while editing and new response collection are paused until you renew.
+            </div>
+            <Link href="/plans" className="btn btn-primary btn-sm">
+              Upgrade plan
+            </Link>
+          </div>
+        )}
         {tab === 'questions' && (
           <div className="editor-col">
             <div className="q-card q-card-head">
+              {form.headerImageUrl && (
+                <div className="q-img-wrap" style={{ marginBottom: 12 }}>
+                  <img src={form.headerImageUrl} alt="Form header" className="header-img-banner" />
+                  <div className="q-img-bar">
+                    <span className="muted" style={{ fontSize: 12 }}>Form Header Image (Saved in Drive)</span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => patchForm({ headerImageUrl: null, headerImageDriveId: null })}
+                    >
+                      Remove header image
+                    </button>
+                  </div>
+                </div>
+              )}
               <input
                 className="form-title-input"
                 value={form.title}
@@ -274,6 +439,18 @@ export default function FormEditorPage() {
                 placeholder="Form description (optional)"
                 onChange={(e) => patchForm({ description: e.target.value })}
               />
+              <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <label className="btn btn-ghost btn-sm" style={{ cursor: headerImgBusy ? 'wait' : 'pointer' }}>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    disabled={headerImgBusy}
+                    onChange={pickHeaderImage}
+                  />
+                  {headerImgBusy ? 'Uploading to Drive…' : form.headerImageUrl ? '🖼️ Change Header Image' : '🖼️ Add Form Header Image'}
+                </label>
+              </div>
             </div>
 
             {form.fields.map((field, i) => (
@@ -282,6 +459,10 @@ export default function FormEditorPage() {
                 field={field}
                 index={i}
                 total={form.fields.length}
+                canLocationField={canLocationField}
+                canPaymentField={canPaymentField}
+                canFileField={canFileField}
+                onUploadImage={uploadMediaImage}
                 onChange={(patch) => changeField(field.id, patch)}
                 onTypeChange={(type) => changeType(field.id, type)}
                 onDelete={() => removeField(field.id)}
@@ -291,13 +472,40 @@ export default function FormEditorPage() {
             ))}
 
             <div className="add-bar">
-              <span className="label">Add a question</span>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                <span className="label" style={{ marginBottom: 0 }}>Add a question</span>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    if (!canEditForms) {
+                      toast('Plan expired — Upgrade your plan to edit forms.', 'info');
+                      return;
+                    }
+                    if (!canUseAi) {
+                      toast('AI Form Assistant requires a Gold or Platinum plan.', 'info');
+                      return;
+                    }
+                    setAiAddPrompt('');
+                    setAiAddErr('');
+                    setAiAddOpen(true);
+                  }}
+                >
+                  ✨ Add fields with AI{!canUseAi ? ' 🔒' : ''}
+                </button>
+              </div>
               <div className="chips">
-                {FIELD_TYPES.map((t) => (
-                  <button key={t.type} type="button" className="chip" onClick={() => addField(t.type)}>
-                    <i>{t.icon}</i> {t.label}
-                  </button>
-                ))}
+                {FIELD_TYPES.map((t) => {
+                  const locked =
+                    (t.type === 'location' && !canLocationField) ||
+                    (t.type === 'payment' && !canPaymentField) ||
+                    (t.type === 'file' && !canFileField);
+                  return (
+                    <button key={t.type} type="button" className="chip" style={locked ? { opacity: 0.72 } : undefined} onClick={() => addField(t.type)}>
+                      <i>{locked ? '🔒' : t.icon}</i> {t.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -321,6 +529,69 @@ export default function FormEditorPage() {
 
         {tab === 'share' && <SharePanel form={form} />}
       </main>
+
+      {/* Theme modal */}
+      <Modal
+        open={themeOpen}
+        onClose={() => setThemeOpen(false)}
+        title="🎨 Form Design & Theme"
+        width={680}
+        footer={
+          <>
+            <a className="btn btn-ghost" href={`/f/${id}`} target="_blank" rel="noreferrer">
+              Preview live form ↗
+            </a>
+            <button className="btn btn-primary" onClick={() => setThemeOpen(false)}>
+              Done
+            </button>
+          </>
+        }
+      >
+        <p className="muted" style={{ marginBottom: 14 }}>
+          Switch how your form looks to respondents. Changes autosave automatically.
+        </p>
+        <ThemePicker theme={form.theme} onChange={setTheme} canCustomThemes={canCustomThemes} />
+      </Modal>
+
+      {/* AI Add Extra Fields Modal */}
+      <Modal
+        open={aiAddOpen}
+        onClose={() => !aiAddBusy && setAiAddOpen(false)}
+        title="✨ Add extra fields with AI"
+        footer={
+          <>
+            <button className="btn btn-ghost" onClick={() => setAiAddOpen(false)} disabled={aiAddBusy}>
+              Cancel
+            </button>
+            <button
+              className="btn btn-primary"
+              onClick={addFieldsWithAi}
+              disabled={aiAddBusy || !aiAddPrompt.trim()}
+            >
+              {aiAddBusy ? 'Generating…' : 'Add to form'}
+            </button>
+          </>
+        }
+      >
+        <p className="muted" style={{ marginBottom: 12 }}>
+          Describe extra questions to append to <b>{form.title || 'this form'}</b>. Example:{' '}
+          <em>"Add delivery address, map location picker, and preferred time slot."</em>
+        </p>
+        <textarea
+          className="textarea"
+          rows={3}
+          value={aiAddPrompt}
+          onChange={(e) => setAiAddPrompt(e.target.value)}
+          placeholder="Describe the new fields to add…"
+          autoFocus
+          disabled={aiAddBusy}
+        />
+        {aiAddErr && (
+          <div className="alert alert-error" style={{ marginTop: 12 }}>
+            {aiAddErr}
+          </div>
+        )}
+      </Modal>
 
       {/* Form-specific AI chat */}
       <AiChatPanel
@@ -348,7 +619,7 @@ export default function FormEditorPage() {
 // import SharePanel from '@/components/editor/SharePanel';
 // import { useAuth } from '@/components/AuthProvider';
 // import { useToast } from '@/components/Toast';
-// import { apiFetch } from '@/lib/api';
+// import { apiFetch, uploadFormData } from '@/lib/api';
 // import { FIELD_TYPES, OPTION_TYPES, genId, newField } from '@/lib/shared';
 
 // const TABS = [
@@ -369,7 +640,7 @@ export default function FormEditorPage() {
 //   const { id } = useParams();
 //   const router = useRouter();
 //   const toast = useToast();
-//   const { user, loading } = useAuth();
+//   const { user, activePlan, loading } = useAuth();
 
 //   const [form, setForm] = useState(null);
 //   const [notFound, setNotFound] = useState('');
@@ -417,7 +688,7 @@ export default function FormEditorPage() {
 //       setSaveState('error');
 //       toast(e.message, 'error');
 //     }
-//   }, [id, toast]);
+//   }, [activePlan, canLocationField, canCustomThemes, id, toast]);
 
 //   useEffect(() => { saveRef.current = save; }, [save]);
 
@@ -444,6 +715,38 @@ export default function FormEditorPage() {
 //   const patchForm = (patch) => { setForm((f) => ({ ...f, ...patch })); markDirty(); };
 //   const setSettings = (patch) => { setForm((f) => ({ ...f, settings: { ...f.settings, ...patch } })); markDirty(); };
 //   const setTheme = (color) => { setForm((f) => ({ ...f, theme: { ...f.theme, color } })); markDirty(); };
+
+//   const uploadMediaImage = async (file) => {
+//     try {
+//       const fd = new FormData();
+//       fd.append('file', file);
+//       const res = await uploadFormData(`/api/forms/${id}/media`, fd);
+//       toast('Image saved to Local Drive ✓', 'success');
+//       return res;
+//     } catch (e) {
+//       toast(e.message, 'error');
+//       return null;
+//     }
+//   };
+
+//   const [headerImgBusy, setHeaderImgBusy] = useState(false);
+//   const pickHeaderImage = async (e) => {
+//     const file = e.target.files?.[0];
+//     e.target.value = '';
+//     if (!file) return;
+//     setHeaderImgBusy(true);
+//     try {
+//       const uploaded = await uploadMediaImage(file);
+//       if (uploaded?.imageUrl) {
+//         patchForm({
+//           headerImageUrl: uploaded.imageUrl,
+//           headerImageDriveId: uploaded.fileId || '',
+//         });
+//       }
+//     } finally {
+//       setHeaderImgBusy(false);
+//     }
+//   };
 
 //   const changeField = (fid, patch) => {
 //     setForm((f) => ({ ...f, fields: f.fields.map((x) => (x.id === fid ? { ...x, ...patch } : x)) }));

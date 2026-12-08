@@ -12,7 +12,7 @@ import { TEMPLATES } from '@/lib/templates';
 import { formatDate, STORAGE_MODES, DEFAULT_SETTINGS } from '@/lib/shared';
 
 export default function DashboardPage() {
-  const { user, profile, loading, refreshProfile, approvalStatus } = useAuth();
+  const { user, profile, activePlan, loading, refreshProfile, approvalStatus } = useAuth();
   const router = useRouter();
   const toast = useToast();
 
@@ -20,7 +20,7 @@ export default function DashboardPage() {
   const [newOpen, setNewOpen] = useState(false);
   const [template, setTemplate] = useState('blank');
   const [title, setTitle] = useState('');
-  const [storageMode, setStorageMode] = useState('firestore');
+  const [storageMode, setStorageMode] = useState('sheet');
   const [creating, setCreating] = useState(false);
   const [toDelete, setToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -31,7 +31,7 @@ export default function DashboardPage() {
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiError, setAiError] = useState('');
-  const [aiStorageMode, setAiStorageMode] = useState('firestore');
+  const [aiStorageMode, setAiStorageMode] = useState('sheet');
 
   const creatingRef = useRef(false);
   const aiCreatingRef = useRef(false);
@@ -66,16 +66,28 @@ export default function DashboardPage() {
 
   // Message after returning from Google OAuth (?google=connected|error|scope)
   useEffect(() => {
-    const status = new URLSearchParams(window.location.search).get('google');
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get('google');
     if (!status) return;
+    const reason = params.get('reason') || '';
     const messages = {
       connected: ['Drive connected ✓ New forms will sync to your drive automatically.', 'success'],
       scope: ['Please tick all permission boxes on the next screen, then try again.', 'error'],
-      error: ['Could not connect your drive. Please try again.', 'error'],
+      error: [
+        reason === 'access_denied'
+          ? 'Drive connection cancelled. Please allow permission to connect.'
+          : reason === 'no_refresh_token'
+            ? 'Google did not issue offline Drive access. Revoke Softmax Forms in Google Account → Security → Third-party access and try again.'
+            : reason
+              ? `Could not connect your drive (${reason}). Please try again.`
+              : 'Could not connect your drive. Please try again.',
+        'error',
+      ],
     };
     if (messages[status]) toast(messages[status][0], messages[status][1]);
+    if (status === 'connected' && user) refreshProfile();
     window.history.replaceState({}, '', '/dashboard');
-  }, [toast]);
+  }, [toast, refreshProfile, user]);
 
   async function connectGoogle() {
     setConnecting(true);
@@ -179,6 +191,20 @@ export default function DashboardPage() {
     }
   }
 
+  async function shareForm(f) {
+    const url = `${window.location.origin}/f/${f.id}`;
+    const text = `Please fill out "${f.title || 'this form'}": ${url}`;
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({ title: f.title || 'Softmax Form', text, url });
+        return;
+      } catch {
+        /* fallback */
+      }
+    }
+    copyLink(f.id);
+  }
+
   /* ------------------------------------------------------------- render gates */
   if (loading || !user || approvalStatus === 'loading') {
     return (
@@ -205,34 +231,77 @@ export default function DashboardPage() {
 
   const totalResponses = (forms || []).reduce((sum, f) => sum + (f.responseCount || 0), 0);
   const firstName = (profile?.name || user.displayName || 'there').split(' ')[0];
+  const canCreate = !!(profile?.isAdmin || activePlan?.features?.canCreateForms);
+  const canAi = !!(profile?.isAdmin || activePlan?.features?.canUseAi);
+  const canCloud = !!(profile?.isAdmin || activePlan?.features?.canUseCloudStorage);
+  const maxForms = profile?.isAdmin ? -1 : (activePlan?.features?.maxForms ?? 0);
+  const withinFormLimit = maxForms < 0 || (forms?.length || 0) < maxForms;
 
   return (
     <>
       <Navbar variant="app" />
       <main className="container page">
+        {!canCreate && (
+          <div className="banner banner-warn" style={{ marginBottom: 18 }}>
+            <div className="banner-icon">🔒</div>
+            <div className="banner-text">
+              <b>Your {activePlan?.name || 'Free'} plan has form creation locked.</b>
+              <span>
+                Upgrade to Silver (₹300/mo), Gold (₹500/mo), or Platinum (₹1200/mo) via QR payment to unlock forms.
+              </span>
+            </div>
+            <Link className="btn btn-primary" href="/plans">
+              View Plans &amp; Upgrade
+            </Link>
+          </div>
+        )}
         <div className="page-head">
           <div>
             <h1>Hi {firstName} 👋</h1>
-            <p className="muted">Create forms, share them, and watch the responses roll in.</p>
+            <p className="muted">Create forms, share them, and save responses in Local Storage.</p>
           </div>
           <div className="btn-row">
             <button
               className="btn btn-ghost btn-lg"
               onClick={() => {
+                if (!canCreate) {
+                  toast('Your current plan has form creation locked.', 'info');
+                  router.push('/plans');
+                  return;
+                }
+                if (!withinFormLimit) {
+                  toast(`Your ${activePlan?.name || 'current'} plan allows up to ${maxForms} forms.`, 'info');
+                  router.push('/plans');
+                  return;
+                }
+                if (!canAi) {
+                  toast('Upgrade your plan to use Softmax AI Form Builder.', 'info');
+                  router.push('/plans');
+                  return;
+                }
                 setAiPrompt('');
                 setAiError('');
-                setAiStorageMode('firestore');
+                setAiStorageMode('sheet');
                 setAiOpen(true);
               }}
             >
-              ✨ Create with AI
+              ✨ Create with AI{!canAi ? ' 🔒' : ''}
             </button>
             <button
               className="btn btn-primary btn-lg"
               onClick={() => {
+                if (!canCreate) {
+                  router.push('/plans');
+                  return;
+                }
+                if (!withinFormLimit) {
+                  toast(`Your ${activePlan?.name || 'current'} plan allows up to ${maxForms} forms. Upgrade for more.`, 'info');
+                  router.push('/plans');
+                  return;
+                }
                 setTitle('');
                 setTemplate('blank');
-                setStorageMode('firestore');
+                setStorageMode('sheet');
                 setNewOpen(true);
               }}
             >
@@ -242,18 +311,19 @@ export default function DashboardPage() {
         </div>
 
         {profile && !profile.googleConnected && (
-          <div className="banner banner-warn">
-            <div className="banner-icon">📁</div>
+          <div className="banner banner-ok">
+            <div className="banner-icon">💾</div>
             <div className="banner-text">
-              <b>Connect your drive to keep a copy of every response.</b>
+              <b>Local Storage &amp; Direct Export Ready</b>
               <span>
-                Without it, responses are still saved here but won&apos;t appear in a spreadsheet you can open
-                yourself.
+                Your forms and responses save automatically without requiring Google Drive login.
               </span>
             </div>
-            <button className="btn btn-primary" onClick={connectGoogle} disabled={connecting}>
-              {connecting ? 'Connecting…' : 'Connect Drive'}
-            </button>
+            {(profile?.isAdmin || activePlan?.features?.canUseLocalStorageSync) && (
+              <button className="btn btn-ghost btn-sm" onClick={connectGoogle} disabled={connecting}>
+                {connecting ? 'Opening…' : 'Connect Local Drive (Optional)'}
+              </button>
+            )}
           </div>
         )}
         {profile?.googleConnected && (
@@ -337,6 +407,18 @@ export default function DashboardPage() {
                     <button className="icon-btn" title="Copy link" onClick={() => copyLink(f.id)}>
                       🔗
                     </button>
+                    <a
+                      className="icon-btn"
+                      title="Share on WhatsApp"
+                      href={`https://wa.me/?text=${encodeURIComponent(`Please fill out "${f.title || 'this form'}": ${typeof window !== 'undefined' ? `${window.location.origin}/f/${f.id}` : ''}`)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      💬
+                    </a>
+                    <button className="icon-btn" title="Share anywhere" onClick={() => shareForm(f)}>
+                      📤
+                    </button>
                     <a className="icon-btn" title="Open form" href={`/f/${f.id}`} target="_blank" rel="noreferrer">
                       ↗
                     </a>
@@ -391,18 +473,28 @@ export default function DashboardPage() {
 
         <span className="label">Where should responses live?</span>
         <div className="tpl-grid">
-          {STORAGE_MODES.map((m) => (
-            <button
-              type="button"
-              key={m.value}
-              className={`tpl ${storageMode === m.value ? 'on' : ''}`}
-              onClick={() => setStorageMode(m.value)}
-            >
-              <span className="tpl-emoji">{m.icon}</span>
-              <b>{m.label}</b>
-              <small>{m.desc}</small>
-            </button>
-          ))}
+          {STORAGE_MODES.map((m) => {
+            const lockedCloud = m.value === 'firestore' && !canCloud;
+            return (
+              <button
+                type="button"
+                key={m.value}
+                className={`tpl ${storageMode === m.value ? 'on' : ''}`}
+                style={lockedCloud ? { opacity: 0.72 } : undefined}
+                onClick={() => {
+                  if (lockedCloud) {
+                    toast('Cloud Storage save requires an upgraded plan. Local Storage is active by default.', 'info');
+                    return;
+                  }
+                  setStorageMode(m.value);
+                }}
+              >
+                <span className="tpl-emoji">{lockedCloud ? '🔒' : m.icon}</span>
+                <b>{m.label}{lockedCloud ? ' (Plan)' : ''}</b>
+                <small>{m.desc}</small>
+              </button>
+            );
+          })}
         </div>
 
         <span className="label" style={{ marginTop: 18 }}>
@@ -462,19 +554,29 @@ export default function DashboardPage() {
           Where should responses live?
         </span>
         <div className="tpl-grid">
-          {STORAGE_MODES.map((m) => (
-            <button
-              type="button"
-              key={m.value}
-              className={`tpl ${aiStorageMode === m.value ? 'on' : ''}`}
-              onClick={() => setAiStorageMode(m.value)}
-              disabled={aiGenerating}
-            >
-              <span className="tpl-emoji">{m.icon}</span>
-              <b>{m.label}</b>
-              <small>{m.desc}</small>
-            </button>
-          ))}
+          {STORAGE_MODES.map((m) => {
+            const lockedCloud = m.value === 'firestore' && !canCloud;
+            return (
+              <button
+                type="button"
+                key={m.value}
+                className={`tpl ${aiStorageMode === m.value ? 'on' : ''}`}
+                style={lockedCloud ? { opacity: 0.72 } : undefined}
+                onClick={() => {
+                  if (lockedCloud) {
+                    toast('Cloud Storage save requires an upgraded plan. Local Storage is active by default.', 'info');
+                    return;
+                  }
+                  setAiStorageMode(m.value);
+                }}
+                disabled={aiGenerating}
+              >
+                <span className="tpl-emoji">{lockedCloud ? '🔒' : m.icon}</span>
+                <b>{m.label}{lockedCloud ? ' (Plan)' : ''}</b>
+                <small>{m.desc}</small>
+              </button>
+            );
+          })}
         </div>
 
         {aiError && (

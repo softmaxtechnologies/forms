@@ -4,7 +4,8 @@ import Toggle from '../Toggle';
 import { useToast } from '../Toast';
 import { useAuth } from '../AuthProvider';
 import { apiFetch, downloadFile } from '@/lib/api';
-import { THEME_COLORS, STORAGE_MODES } from '@/lib/shared';
+import { STORAGE_MODES } from '@/lib/shared';
+import ThemePicker from './ThemePicker';
 
 function Row({ title, desc, disabled, children }) {
   return (
@@ -19,7 +20,13 @@ function Row({ title, desc, disabled, children }) {
 }
 
 export default function SettingsPanel({ form, onSettings, onTheme, onSheet }) {
-  const { profile } = useAuth();
+  const { profile, activePlan } = useAuth();
+  const canCloud = !!(profile?.isAdmin || activePlan?.features?.canUseCloudStorage);
+  const canLocalSync = !!(profile?.isAdmin || activePlan?.features?.canUseLocalStorageSync);
+  const canExport = !!(profile?.isAdmin || activePlan?.features?.canExportExcelCsv);
+  const canCollect = !!(profile?.isAdmin || activePlan?.features?.canCollectResponses);
+  const canCustomThemes = !!(profile?.isAdmin || activePlan?.features?.canUseCustomThemes);
+  const canViewAnalytics = !!(profile?.isAdmin || activePlan?.features?.canViewResponses);
   const toast = useToast();
   const [busy, setBusy] = useState('');
   const s = form.settings;
@@ -55,10 +62,16 @@ export default function SettingsPanel({ form, onSettings, onTheme, onSheet }) {
       toast('Spreadsheet updated ✓', 'success');
     });
 
-  const download = (format) =>
-    run(`dl-${format}`, () =>
-      downloadFile(`/api/forms/${form.id}/export?format=${format}`, `responses.${format}`)
-    );
+  const download = (format, scope = canViewAnalytics ? 'both' : 'data') => {
+    if (!canExport) {
+      toast('Upgrade your plan to download Excel / CSV files.', 'info');
+      return;
+    }
+    return run(`dl-${format}`, async () => {
+      const name = await downloadFile(`/api/forms/${form.id}/export?format=${format}&scope=${scope}`, `responses.${format}`);
+      toast(`${name || `responses.${format}`} downloaded ✓`, 'success');
+    });
+  };
 
   return (
     <div className="editor-col">
@@ -69,18 +82,28 @@ export default function SettingsPanel({ form, onSettings, onTheme, onSheet }) {
           Pick how new responses are stored. You can change this any time.
         </p>
         <div className="tpl-grid">
-          {STORAGE_MODES.map((m) => (
-            <button
-              type="button"
-              key={m.value}
-              className={`tpl ${s.storageMode === m.value ? 'on' : ''}`}
-              onClick={() => onSettings({ storageMode: m.value })}
-            >
-              <span className="tpl-emoji">{m.icon}</span>
-              <b>{m.label}</b>
-              <small>{m.desc}</small>
-            </button>
-          ))}
+          {STORAGE_MODES.map((m) => {
+            const lockedCloud = m.value === 'firestore' && !canCloud;
+            return (
+              <button
+                type="button"
+                key={m.value}
+                className={`tpl ${s.storageMode === m.value ? 'on' : ''}`}
+                style={lockedCloud ? { opacity: 0.72 } : undefined}
+                onClick={() => {
+                  if (lockedCloud) {
+                    toast('Cloud Storage save requires a plan upgrade. Using Local Storage by default.', 'info');
+                    return;
+                  }
+                  onSettings({ storageMode: m.value });
+                }}
+              >
+                <span className="tpl-emoji">{lockedCloud ? '🔒' : m.icon}</span>
+                <b>{m.label}{lockedCloud ? ' (Plan)' : ''}</b>
+                <small>{m.desc}</small>
+              </button>
+            );
+          })}
         </div>
         {isSheetOnly && (
           <p className="hint" style={{ marginTop: 14 }}>
@@ -109,6 +132,12 @@ export default function SettingsPanel({ form, onSettings, onTheme, onSheet }) {
               <button className="btn btn-ghost" onClick={() => download('csv')} disabled={!!busy}>
                 Download CSV
               </button>
+              <button className="btn btn-ghost" onClick={() => download('pdf')} disabled={!!busy}>
+                {busy === 'dl-pdf' ? 'Preparing…' : 'Download PDF'}
+              </button>
+              <button className="btn btn-ghost" onClick={() => download('doc')} disabled={!!busy}>
+                {busy === 'dl-doc' ? 'Preparing…' : 'Download Word'}
+              </button>
               {!isSheetOnly && (
                 <button className="btn btn-ghost" onClick={resync} disabled={!!busy}>
                   {busy === 'resync' ? 'Updating…' : 'Refresh spreadsheet'}
@@ -128,11 +157,24 @@ export default function SettingsPanel({ form, onSettings, onTheme, onSheet }) {
         ) : (
           <>
             <p className="muted">
-              Connect your drive so you can open every response in a spreadsheet you own.
+              Responses save cleanly in your Local Storage and can be exported anytime — Google Drive link is optional.
             </p>
-            <button className="btn btn-primary" onClick={connectGoogle} disabled={!!busy}>
-              {busy === 'connect' ? 'Connecting…' : 'Connect Drive'}
-            </button>
+            <div className="btn-row">
+              <button className="btn btn-ghost" onClick={() => download('csv')} disabled={!!busy}>
+                Download CSV
+              </button>
+              <button className="btn btn-ghost" onClick={() => download('pdf')} disabled={!!busy}>
+                Download PDF
+              </button>
+              <button className="btn btn-ghost" onClick={() => download('doc')} disabled={!!busy}>
+                Download Word
+              </button>
+              {canLocalSync && (
+                <button className="btn btn-ghost" onClick={connectGoogle} disabled={!!busy}>
+                  {busy === 'connect' ? 'Opening…' : 'Connect Local Drive (Optional)'}
+                </button>
+              )}
+            </div>
           </>
         )}
       </section>
@@ -146,7 +188,13 @@ export default function SettingsPanel({ form, onSettings, onTheme, onSheet }) {
         >
           <Toggle
             checked={s.acceptResponses}
-            onChange={(v) => onSettings({ acceptResponses: v })}
+            onChange={(v) => {
+              if (v && !canCollect) {
+                toast('Upgrade your plan to accept new responses.', 'info');
+                return;
+              }
+              onSettings({ acceptResponses: v });
+            }}
             label="Accept responses"
           />
         </Row>
@@ -192,19 +240,9 @@ export default function SettingsPanel({ form, onSettings, onTheme, onSheet }) {
 
       {/* ---- Theme ---- */}
       <section className="panel">
-        <h3>🎨 Accent colour</h3>
-        <div className="swatches">
-          {THEME_COLORS.map((c) => (
-            <button
-              key={c}
-              type="button"
-              className={`swatch ${form.theme?.color === c ? 'on' : ''}`}
-              style={{ background: c }}
-              onClick={() => onTheme(c)}
-              aria-label={`Use colour ${c}`}
-            />
-          ))}
-        </div>
+        <h3>🎨 Form Design &amp; Theme</h3>
+        <p className="muted">Choose how your form looks and feels to respondents — classic card, exam portal, step-by-step, dark mode &amp; more.</p>
+        <ThemePicker theme={form.theme} onChange={onTheme} canCustomThemes={canCustomThemes} />
       </section>
     </div>
   );
@@ -226,7 +264,7 @@ export default function SettingsPanel({ form, onSettings, onTheme, onSheet }) {
 // import { useToast } from '../Toast';
 // import { useAuth } from '../AuthProvider';
 // import { apiFetch, downloadFile } from '@/lib/api';
-// import { THEME_COLORS, STORAGE_MODES } from '@/lib/shared';
+// import { STORAGE_MODES } from '@/lib/shared';
 
 // function Row({ title, desc, disabled, children }) {
 //   return (

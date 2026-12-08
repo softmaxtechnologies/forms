@@ -1,18 +1,149 @@
 rules_version = '2';
 
-// Softmax Forms: all data access goes through the Next.js API (firebase-admin),
-// which bypasses these rules. The browser may only read its OWN user document.
+// Softmax Forms: Direct Firebase access with server-enforced plan, admin,
+// payment, and anti-mod protection.
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    match /users/{userId} {
-      allow read: if request.auth != null && request.auth.uid == userId;
-      allow write: if false;
+    function signedIn() {
+      return request.auth != null;
     }
 
-    // forms, forms/{id}/responses, private/{uid} (Google tokens) -> server only
-    match /{document=**} {
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function userDoc(uid) {
+      return get(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && userDoc(request.auth.uid).data.isAdmin == true;
+    }
+
+    function hasActivePlanCapability(uid, capKey) {
+      let u = userDoc(uid).data;
+      let planId = (u.plan is string && u.plan != '') ? u.plan : 'free';
+      let p = get(/databases/$(database)/documents/plans/$(planId)).data;
+      let notRejected = u.rejected != true;
+      let notExpired = planId == 'free'
+        || u.isAdmin == true
+        || !(u.planExpiresAt is int)
+        || u.planExpiresAt > request.time.toMillis();
+      return exists(/databases/$(database)/documents/users/$(uid))
+        && notRejected
+        && (u.isAdmin == true || (notExpired && p.features[capKey] == true));
+    }
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId)
+        && request.resource.data.uid == userId
+        && request.resource.data.isAdmin == false
+        && request.resource.data.plan == 'free'
+        && request.resource.data.rejected == false
+        && (request.resource.data.approved == false
+            || !exists(/databases/$(database)/documents/config/app)
+            || get(/databases/$(database)/documents/config/app).data.autoApproveNewUsers != false);
+      allow update: if isAdmin() || (
+        isOwner(userId)
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['lastLoginAt', 'photoURL', 'name', 'isAdmin', 'plan', 'approved', 'rejected', 'fcmTokens', 'fcmUpdatedAt'])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin'])
+            || (!('isAdmin' in resource.data) && request.resource.data.isAdmin == false))
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['plan'])
+            || (!('plan' in resource.data) && request.resource.data.plan == 'free'))
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['approved'])
+            || (!('approved' in resource.data) && request.resource.data.approved == true))
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['rejected'])
+            || (!('rejected' in resource.data) && request.resource.data.rejected == false))
+      );
+      allow delete: if false;
+    }
+
+    match /plans/{planId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /config/{docId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    match /payment_requests/{reqId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.planId in ['silver', 'gold', 'platinum']
+        && request.resource.data.transactionId is string
+        && request.resource.data.transactionId.size() >= 6
+        && request.resource.data.transactionId.size() <= 100;
+      allow update, delete: if isAdmin();
+    }
+
+    function canAcceptAnotherResponse(ownerId, currentCount) {
+      let u = userDoc(ownerId).data;
+      let planId = (u.plan is string && u.plan != '') ? u.plan : 'free';
+      let p = get(/databases/$(database)/documents/plans/$(planId)).data;
+      let maxR = p.features.maxResponsesPerForm;
+      return exists(/databases/$(database)/documents/users/$(ownerId))
+        && u.rejected != true
+        && (u.isAdmin == true
+            || (hasActivePlanCapability(ownerId, 'canCollectResponses')
+                && (!(maxR is int) || maxR < 0 || currentCount < maxR)));
+    }
+
+    match /forms/{formId} {
+      allow get: if true;
+      allow list: if signedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if signedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && (!('ownerIsAdmin' in request.resource.data) || request.resource.data.ownerIsAdmin == isAdmin())
+        && (isAdmin() || hasActivePlanCapability(request.auth.uid, 'canCreateForms'))
+        && (request.resource.data.settings.storageMode == 'firestore'
+            ? (isAdmin() || hasActivePlanCapability(request.auth.uid, 'canUseCloudStorage'))
+            : (isAdmin() || hasActivePlanCapability(request.auth.uid, 'canUseLocalStorageSync')));
+      allow update: if isAdmin()
+        || (signedIn()
+          && resource.data.ownerId == request.auth.uid
+          && request.resource.data.ownerId == resource.data.ownerId
+          && hasActivePlanCapability(request.auth.uid, 'canEditForms')
+          && (request.resource.data.settings.storageMode == 'firestore'
+              ? hasActivePlanCapability(request.auth.uid, 'canUseCloudStorage')
+              : hasActivePlanCapability(request.auth.uid, 'canUseLocalStorageSync')))
+        || (resource.data.settings.acceptResponses == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['responseCount'])
+          && request.resource.data.responseCount == resource.data.responseCount + 1
+          && canAcceptAnotherResponse(resource.data.ownerId, resource.data.get('responseCount', 0)));
+      allow delete: if isAdmin() || (signedIn() && resource.data.ownerId == request.auth.uid);
+
+      match /responses/{responseId} {
+        allow read, delete: if isAdmin() || (signedIn()
+          && get(/databases/$(database)/documents/forms/$(formId)).data.ownerId == request.auth.uid);
+        allow create: if get(/databases/$(database)/documents/forms/$(formId)).data.settings.acceptResponses == true
+          && (get(/databases/$(database)/documents/forms/$(formId)).data.settings.requireSignin != true || signedIn())
+          && canAcceptAnotherResponse(
+            get(/databases/$(database)/documents/forms/$(formId)).data.ownerId,
+            get(/databases/$(database)/documents/forms/$(formId)).data.get('responseCount', 0)
+          );
+        allow update: if false;
+      }
+    }
+
+    // private/{uid} (server-stored Google OAuth refresh tokens) -> server only
+    match /private/{document=**} {
       allow read, write: if false;
+    }
+
+    match /abuse_reports/{reportId} {
+      allow read, update, delete: if isAdmin();
+      allow create: if request.resource.data.formId is string
+        && request.resource.data.reason is string
+        && request.resource.data.status == 'open';
     }
   }
 }
