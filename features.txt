@@ -1,0 +1,125 @@
+================================================================================
+SOFTMAX FORMS — COMPLETE FEATURE REFERENCE & APP STORE / PLAY STORE PROMPT PACK
+================================================================================
+App Name       : Softmax Forms
+Web URL        : https://forms.softmax.in
+Deep Link URI  : softmaxforms://f/<formId>
+Platforms      : Web (Next.js) + Mobile & Desktop (Flutter: Android, iOS, Windows)
+
+--------------------------------------------------------------------------------
+1. SHORT SUMMARY (80-Character Play Store / App Store Subtitle Ready)
+--------------------------------------------------------------------------------
+AI Form Builder with UPI Payments, Maps, PDF/Excel Export & Google Sheets Sync.
+
+--------------------------------------------------------------------------------
+2. COMPLETE VERIFIED FEATURE LIST (CATEGORY-WISE)
+--------------------------------------------------------------------------------
+
+[A] AI-POWERED FORM BUILDING & ASSISTANT
+- AI Form Generator: Describe a form in plain English and generate title, description, and structured questions automatically.
+- AI Field Suggester ("Add fields with AI"): Describe extra questions to append to an existing form without duplicating current fields.
+- AI Chat Assistant: Built-in assistant to help design forms and answer questions about form structure and recent responses.
+
+[B] 16 QUESTION & CONTENT BLOCK TYPES
+1.  Short Answer (`short`) — Single-line text input.
+2.  Paragraph (`long`) — Multi-line long-form response.
+3.  Email (`email`) — Email validation input.
+4.  Phone / WhatsApp (`phone`) — Phone number input.
+5.  Number (`number`) — Numeric input.
+6.  Date (`date`) — Date picker.
+7.  Time (`time`) — Time picker.
+8.  Multiple Choice (`radio`) — Single-select radio options.
+9.  Checkboxes (`checkbox`) — Multi-select checkboxes.
+10. Dropdown (`dropdown`) — Compact dropdown selection.
+11. Rating 1–5 (`rating`) — 5-star interactive rating.
+12. Linear Scale (`scale`) — Custom numeric scale with min/max labels.
+13. File Upload (`file`) — Let respondents upload documents, PDFs, ZIPs, or images with configurable max file size (1, 2, 5, 10, 25 MB) and file type presets (All, Images only, Documents only).
+14. Map / GPS Location (`location`) — Capture current device GPS coordinates or pick an exact pin on an interactive map.
+15. Collect Payment via UPI (`payment`) — Accept UPI payments inside forms:
+    - Set merchant UPI ID, payee display name, and payment note.
+    - Supports Fixed Amount (preset by creator) OR Custom Amount (respondent types amount at runtime and QR updates dynamically).
+    - Generates live scannable UPI QR code (`upi://pay?...`), Copy UPI ID button, and Open UPI App deep link button.
+    - Configurable proof collection: Transaction ID / UTR, Payment Screenshot upload, Either, or Both.
+16. Section Header (`section`) — Organize long forms into multi-step sections, plus optional Form Header Image and Question Images.
+
+[C] TEMPLATES, THEMES & EXAM / CBT MODE
+- Ready-to-Use Templates: Blank form, Contact us, Customer survey, and Event RSVP.
+- 11 Form Layout Themes:
+  1. Classic Form
+  2. Split Studio
+  3. Modern Bento
+  4. Cyber Neon
+  5. Organic Paper
+  6. Enterprise Deck
+  7. Exam Portal (IIT-JEE / NEET CBT workspace with numbered side question palette, live timer, and Mark for Review)
+  8. Step-by-Step (Interactive single-question focus mode with progress bar)
+  9. Minimal Paper
+  10. Modern Glass
+  11. Midnight Dark
+- 8 Accent Colors to match brand identity.
+- App UI supports both Light Mode and Dark Mode.
+
+[D] STORAGE, GOOGLE DRIVE & GOOGLE SHEETS SYNC
+- Dual Storage Modes:
+  - Google Sheets & Drive Mode (Local Storage sync): Automatically creates spreadsheets in the creator's Google Drive, keeps column headers synced when questions change, and saves uploaded files/images to Drive.
+  - Cloud Save Mode (Firestore): Fast cloud storage with optional Drive/Sheet sync and automatic deduplication via unique submission IDs.
+
+[E] ANALYTICS & EXPORTS (PDF TABLES, INDIVIDUAL PDF, EXCEL, CSV, WORD, PNG)
+- 4 Response Views:
+  - Summary: Total submissions, KPI cards (including Total UPI Collected for payment forms), ratings average, and visual option breakdowns/charts.
+  - Question View: Question-by-question breakdown.
+  - Individual View: Inspect each submission cleanly with uploaded file/payment proof previews and one-click Individual PDF download/share.
+  - Table View: Searchable spreadsheet-style table of all submissions with response deletion support.
+- Multi-Format Export:
+  - PDF Export (All Responses in bordered landscape Table + optional Analytics Summary, plus Individual Response PDF download).
+  - Excel (`.xlsx`), CSV (`.csv`), Word (`.doc`), and Charts PNG export & native mobile Share Sheet support.
+
+[F] SHARING, EMBEDDING, SECURITY & MODERATION
+- Share via Public Link (`https://forms.softmax.in/f/<id>`), QR Code, Website `<iframe>` Embed Code, and Mobile Deep Links (`softmaxforms://f/<id>`).
+- Response Controls: Open/Close responses toggle, custom confirmation message, Google Sign-In requirement, One Response Per User limit, and CAPTCHA protection.
+- Abuse Reporting: Public forms include a "Report Abuse" option (Spam, Phishing/Scam, Harassment, Inappropriate Content, Other) routed directly to the Admin Console. Admin-created official forms do not display the report link and block abuse reports server-side.
+
+[G] MOBILE EXTRAS (FLUTTER ANDROID / iOS / WINDOWS)
+- Real-time push alerts (Firebase Cloud Messaging) & local notifications when new responses arrive.
+- Android Home-Screen Widget displaying recent forms and quick access.
+- Google Sign-In + Desktop OAuth Loopback authentication.
+
+[H] SUBSCRIPTION PLANS & ADMIN CONSOLE
+- Tiered Plans: Free, Silver, Gold, and Platinum with in-app UPI QR checkout and UTR approval flow.
+- Granular Admin Controls per Plan: Create forms, Edit forms, Accept submissions, View responses & charts, Local Storage/Drive sync, Cloud storage, AI tools, Excel/Table/PDF downloads, Custom themes, Website embed, Map/GPS location question, Collect UPI payment question, File upload question, Max forms limit, and Max responses per form.
+- Admin Console Dashboard: Approve/reject user plan payments, inspect open abuse reports (Close Form / Delete Form / Block Owner / Dismiss), view all users and expand every form created by each user, browse/manage all platform forms, and configure Merchant UPI QR settings.
+
+--------------------------------------------------------------------------------
+3. STORE LISTING COPY (READY TO PASTE IN PLAY CONSOLE / APP STORE)
+--------------------------------------------------------------------------------
+
+[Play Store Short Description (<= 80 chars)]
+Build AI forms with UPI payments, GPS maps, PDF/Excel export & Sheets sync.
+
+[Full Store Description]
+Softmax Forms lets you create, share, and manage smart forms, surveys, registrations, fee collections, and CBT-style exams in minutes—from web, mobile, or desktop.
+
+Whether you need a quick customer survey, event registration with UPI payment collection, delivery intake with GPS map pins, or an IIT-JEE/NEET style timed test, Softmax Forms handles everything from creation to analytics.
+
+KEY HIGHLIGHTS:
+• AI Form Maker & Assistant: Generate complete forms or add new questions from a short prompt.
+• 16 Rich Field Types: Text, Email, Phone, Number, Date, Time, Multiple Choice, Checkboxes, Dropdown, 5-Star Rating, Linear Scale, File Upload, GPS/Map Location, UPI Payment Collector, and Section Headers.
+• Collect UPI Payments Inside Forms: Set fixed or user-entered amounts, generate live dynamic UPI QR codes, let respondents open any UPI app directly, and collect Transaction ID/UTR or screenshot proofs.
+• Stunning Themes + CBT Exam Portal: Choose from 11 layouts including Step-by-Step focus mode, Modern Bento, Cyber Neon, Midnight Dark, and Exam Portal with live timer, question palette, and Mark for Review.
+• PDF & Spreadsheet Exports: Download all responses in clean bordered PDF tables (with charts & analytics), download individual response PDFs, or export to Excel (.xlsx), CSV, and Word (.doc).
+• Google Sheets & Cloud Sync: Save responses straight to your Google Sheets & Drive or fast Cloud storage with real-time response push notifications.
+• Share & Embed Anywhere: Share short links, QR codes, or embed forms onto any website.
+• Safe & Moderated: Supports Sign-In protection, one response per user, CAPTCHA, and built-in abuse reporting.
+
+[Suggested Store Keywords / Tags]
+form builder, survey maker, google sheets forms, ai form builder, upi payment form, qr payment form, pdf form export, exam cbt app, quiz maker, data collection, gps location form, excel response tracker
+
+--------------------------------------------------------------------------------
+4. PROMPT FOR CHATGPT / AI COPYWRITING (COPY & PASTE)
+--------------------------------------------------------------------------------
+"I am publishing an app named 'Softmax Forms' (Android, iOS, Web, Desktop) on Google Play Store and Apple App Store. Using ONLY the verified features listed above in Sections 1–3, help me write:
+1. An ASO-optimized App Title, Subtitle/Short Description, and Long Description.
+2. Text headlines & subheadlines for 6 App Store / Play Store screenshots (highlighting AI Builder, 16 Fields + Map Location, Collect UPI Payments with Live QR, Exam CBT Mode & 11 Themes, PDF Table & Individual PDF/Excel Export, and Real-time Sheets/Cloud Sync + Notifications).
+3. Google Play Data Safety & Apple App Privacy disclosure checklist based on Google Sign-In, optional GPS location, file/image uploads, optional UPI payment proofs (no card processing inside app), and push notifications.
+Keep all claims accurate to the feature list and compliant with Google Play & Apple App Store policies."
+================================================================================

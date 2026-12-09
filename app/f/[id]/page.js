@@ -54,7 +54,9 @@ function validateSingleField(field, value) {
     const lat = Number(value?.lat);
     const lng = Number(value?.lng);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-      return 'Pick a location on the map or use current location.';
+      return field.locationMode === 'current_only'
+        ? 'Please capture your current location.'
+        : 'Pick a location on the map or use current location.';
     }
   }
   if (field.type === 'payment') {
@@ -119,8 +121,6 @@ export default function PublicFormPage() {
   const [examVisited, setExamVisited] = useState({});
   const [examMarked, setExamMarked] = useState({});
   const [examSeconds, setExamSeconds] = useState(0);
-  const [appBannerHref, setAppBannerHref] = useState('');
-  const [hideAppBanner, setHideAppBanner] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('spam');
   const [reportDetails, setReportDetails] = useState('');
@@ -134,17 +134,6 @@ export default function PublicFormPage() {
     const isEmbed = new URLSearchParams(window.location.search).get('embed') === '1';
     setEmbed(isEmbed);
     document.body.classList.toggle('is-embed', isEmbed);
-    if (!isEmbed && typeof navigator !== 'undefined') {
-      const ua = navigator.userAgent || '';
-      if (/Android/i.test(ua)) {
-        const fallback = encodeURIComponent(window.location.href);
-        setAppBannerHref(
-          `intent://forms.softmax.in/f/${id}#Intent;scheme=https;package=in.softmax.forms.softmax_forms_app;S.browser_fallback_url=${fallback};end`
-        );
-      } else if (/iPhone|iPad|iPod/i.test(ua)) {
-        setAppBannerHref(`softmaxforms://f/${id}`);
-      }
-    }
     return () => document.body.classList.remove('is-embed');
   }, [id]);
 
@@ -256,7 +245,7 @@ export default function PublicFormPage() {
           submissionId: submissionIdRef.current,
           captchaToken: captcha?.token,
           captchaAnswer,
-          website: honeypot,
+          hpTrap: honeypot,
         },
       });
       submissionIdRef.current = genId('r');
@@ -323,27 +312,6 @@ export default function PublicFormPage() {
   const wrap = (children) => (
     <div className={`public-page themed theme-${themeStyleKey} ${embed ? 'is-embed' : ''}`} style={themeStyle}>
       <div className={`public-inner ${isWideContainer ? 'public-inner-wide' : ''} ${themeStyleKey === 'exam' ? 'public-inner-exam' : ''}`}>
-        {!embed && appBannerHref && !hideAppBanner && (
-          <div className="open-app-banner">
-            <div className="open-app-text">
-              <Logo size={20} text={false} />
-              <span>Fill seamlessly in the <b>Softmax Forms</b> app</span>
-            </div>
-            <div className="open-app-actions">
-              <a className="btn btn-primary btn-sm" href={appBannerHref}>
-                Open in App
-              </a>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                aria-label="Dismiss"
-                onClick={() => setHideAppBanner(true)}
-              >
-                ×
-              </button>
-            </div>
-          </div>
-        )}
         {children}
         {(!embed || (form && !form.isAdminForm)) && (
           <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 14, flexWrap: 'wrap', marginTop: 18 }}>
@@ -749,9 +717,9 @@ export default function PublicFormPage() {
 
               <input
                 type="text"
-                name="website"
+                name="_sf_hp_trap"
                 tabIndex={-1}
-                autoComplete="off"
+                autoComplete="new-password"
                 aria-hidden="true"
                 className="hp"
                 value={honeypot}
@@ -922,9 +890,9 @@ export default function PublicFormPage() {
 
           <input
             type="text"
-            name="website"
+            name="_sf_hp_trap"
             tabIndex={-1}
-            autoComplete="off"
+            autoComplete="new-password"
             aria-hidden="true"
             className="hp"
             value={honeypot}
@@ -1032,7 +1000,7 @@ export default function PublicFormPage() {
               />
             ))}
 
-            <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hp" value={honeypot} onChange={(e) => setHoneypot(e.target.value)} />
+            <input type="text" name="_sf_hp_trap" tabIndex={-1} autoComplete="new-password" aria-hidden="true" className="hp" value={honeypot} onChange={(e) => setHoneypot(e.target.value)} />
 
             {(!hasMultiSections || isLastSection) && form.settings.captcha && (
               <div className="q-style-split captcha" style={{ marginTop: 0 }}>
@@ -1119,9 +1087,9 @@ export default function PublicFormPage() {
         {/* honeypot: hidden from people, bots fill it */}
         <input
           type="text"
-          name="website"
+          name="_sf_hp_trap"
           tabIndex={-1}
-          autoComplete="off"
+          autoComplete="new-password"
           aria-hidden="true"
           className="hp"
           value={honeypot}

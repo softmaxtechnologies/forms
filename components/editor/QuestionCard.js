@@ -189,6 +189,27 @@ export default function QuestionCard({
             📎 Upload saved to Local Drive (Max {field.maxSizeMb || 5} MB · link stored in answers)
           </div>
         </div>
+      ) : field.type === 'location' ? (
+        <div className="scale-cfg">
+          <div className="scale-cfg-row">
+            <label className="field inline" style={{ margin: 0 }}>
+              <span className="label" style={{ margin: 0 }}>Location Mode</span>
+              <select
+                className="select input-sm"
+                value={field.locationMode === 'current_only' ? 'current_only' : 'any'}
+                onChange={(e) => onChange({ locationMode: e.target.value })}
+              >
+                <option value="any">Current location or pick on map (Any location)</option>
+                <option value="current_only">Current location only (Disable map selection)</option>
+              </select>
+            </label>
+          </div>
+          <div className="q-preview" style={{ marginTop: 8 }}>
+            {field.locationMode === 'current_only'
+              ? '📍 Respondents can only capture their current GPS location (map click is disabled)'
+              : '📍 Respondents can use current location or tap anywhere on the map'}
+          </div>
+        </div>
       ) : field.type === 'payment' ? (
         <div className="scale-cfg" style={{ display: 'grid', gap: 10 }}>
           <div className="scale-cfg-row">

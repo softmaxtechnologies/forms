@@ -15,10 +15,13 @@ function formatLocText(val) {
   return val.label ? `${val.label} (${coords})` : coords;
 }
 
-function LocationPicker({ value, onChange }) {
+function LocationPicker({ value, onChange, locationMode = 'any' }) {
   const mapElRef = useRef(null);
   const mapInstRef = useRef(null);
   const markerRef = useRef(null);
+  const currentOnly = locationMode === 'current_only';
+  const currentOnlyRef = useRef(currentOnly);
+  currentOnlyRef.current = currentOnly;
   const [locating, setLocating] = useState(false);
   const [mapReady, setMapReady] = useState(false);
   const [geoErr, setGeoErr] = useState('');
@@ -64,13 +67,18 @@ function LocationPicker({ value, onChange }) {
         attribution: '&copy; OpenStreetMap',
       }).addTo(map);
 
+      const attachMarker = (lat, lng) => {
+        markerRef.current = L.marker([lat, lng], { draggable: !currentOnlyRef.current }).addTo(map);
+        markerRef.current.on('dragend', (ev) => {
+          if (currentOnlyRef.current) return;
+          const pos = ev.target.getLatLng();
+          onChange({ lat: Number(pos.lat.toFixed(6)), lng: Number(pos.lng.toFixed(6)) });
+        });
+      };
+
       const setPin = (lat, lng, label) => {
         if (!markerRef.current) {
-          markerRef.current = L.marker([lat, lng], { draggable: true }).addTo(map);
-          markerRef.current.on('dragend', (ev) => {
-            const pos = ev.target.getLatLng();
-            onChange({ lat: Number(pos.lat.toFixed(6)), lng: Number(pos.lng.toFixed(6)) });
-          });
+          attachMarker(lat, lng);
         } else {
           markerRef.current.setLatLng([lat, lng]);
         }
@@ -82,14 +90,11 @@ function LocationPicker({ value, onChange }) {
       };
 
       if (hasPicked) {
-        markerRef.current = L.marker([curLat, curLng], { draggable: true }).addTo(map);
-        markerRef.current.on('dragend', (ev) => {
-          const pos = ev.target.getLatLng();
-          onChange({ lat: Number(pos.lat.toFixed(6)), lng: Number(pos.lng.toFixed(6)) });
-        });
+        attachMarker(curLat, curLng);
       }
 
       map.on('click', (e) => {
+        if (currentOnlyRef.current) return;
         setGeoErr('');
         setPin(e.latlng.lat, e.latlng.lng);
       });
@@ -111,11 +116,17 @@ function LocationPicker({ value, onChange }) {
   }, []);
 
   useEffect(() => {
-    if (!mapReady || !mapInstRef.current || !window.L || !hasPicked) return;
+    if (!mapReady || !mapInstRef.current || !window.L) return;
+    if (markerRef.current?.dragging) {
+      if (currentOnly) markerRef.current.dragging.disable();
+      else markerRef.current.dragging.enable();
+    }
+    if (!hasPicked) return;
     const L = window.L;
     if (!markerRef.current) {
-      markerRef.current = L.marker([curLat, curLng], { draggable: true }).addTo(mapInstRef.current);
+      markerRef.current = L.marker([curLat, curLng], { draggable: !currentOnly }).addTo(mapInstRef.current);
       markerRef.current.on('dragend', (ev) => {
+        if (currentOnlyRef.current) return;
         const pos = ev.target.getLatLng();
         onChange({ lat: Number(pos.lat.toFixed(6)), lng: Number(pos.lng.toFixed(6)) });
       });
@@ -123,12 +134,16 @@ function LocationPicker({ value, onChange }) {
       markerRef.current.setLatLng([curLat, curLng]);
     }
     mapInstRef.current.setView([curLat, curLng], Math.max(mapInstRef.current.getZoom(), 14));
-  }, [curLat, curLng, hasPicked, mapReady, onChange]);
+  }, [curLat, curLng, hasPicked, mapReady, currentOnly, onChange]);
 
   const useCurrentLocation = () => {
     setGeoErr('');
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGeoErr('Location access is not supported in this browser. Click on the map to choose.');
+      setGeoErr(
+        currentOnly
+          ? 'Location access is not supported in this browser.'
+          : 'Location access is not supported in this browser. Click on the map to choose.'
+      );
       return;
     }
     setLocating(true);
@@ -143,7 +158,11 @@ function LocationPicker({ value, onChange }) {
       },
       (err) => {
         setLocating(false);
-        setGeoErr(err.message || 'Could not get current location. Tap on the map instead.');
+        setGeoErr(
+          currentOnly
+            ? err.message || 'Could not get current location. Please allow GPS / location permission and try again.'
+            : err.message || 'Could not get current location. Tap on the map instead.'
+        );
       },
       { enableHighAccuracy: true, timeout: 12000 }
     );
@@ -177,9 +196,13 @@ function LocationPicker({ value, onChange }) {
       {geoErr && <p className="q-err">{geoErr}</p>}
 
       <div style={{ fontSize: 13 }} className="muted">
-        {hasPicked
-          ? `Selected: ${formatLocText(value)} · Tap anywhere on the map or drag the pin to adjust.`
-          : 'Tap anywhere on the map or click "Use current location".'}
+        {currentOnly
+          ? hasPicked
+            ? `Current location: ${formatLocText(value)} · Map selection is disabled.`
+            : 'Click "Use current location" to capture your current GPS location (map selection is disabled).'
+          : hasPicked
+            ? `Selected: ${formatLocText(value)} · Tap anywhere on the map or drag the pin to adjust.`
+            : 'Tap anywhere on the map or click "Use current location".'}
       </div>
     </div>
   );
@@ -695,7 +718,13 @@ export default function FieldInput({
       control = <FileUploadPicker formId={formId} field={field} value={value} onChange={onChange} />;
       break;
     case 'location':
-      control = <LocationPicker value={value} onChange={onChange} />;
+      control = (
+        <LocationPicker
+          value={value}
+          onChange={onChange}
+          locationMode={field.locationMode || 'any'}
+        />
+      );
       break;
     case 'payment':
       control = <PaymentInput formId={formId} field={field} value={value} onChange={onChange} />;

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { ApiError, handle, requireUser } from '@/lib/server';
 import { ollamaChat } from '@/lib/ollama';
-import { getOwnedForm, listResponses } from '@/lib/forms';
+import { getOwnedForm, listResponses, readSheetResponses } from '@/lib/forms';
 import { requireUserCapability } from '@/lib/plans';
 
 export const dynamic = 'force-dynamic';
@@ -24,7 +24,15 @@ export const POST = handle(async (req) => {
 
   if (body.formId) {
     const form = await getOwnedForm(body.formId, user.uid);
-    const responses = await listResponses(form.id, { limit: 20, order: 'desc' });
+    let responses = await listResponses(form.id, { limit: 20, order: 'desc' });
+    if (!responses.length && form.settings?.storageMode === 'sheet' && form.sheetId) {
+      responses = await readSheetResponses(form, user.uid, { limit: 20 }).catch(() => []);
+    }
+    if (!responses.length && Array.isArray(body.recentResponses)) {
+      responses = body.recentResponses
+        .filter((r) => r && typeof r === 'object')
+        .slice(0, 20);
+    }
 
     const fieldsSummary = form.fields
       .map((f, i) => `${i + 1}. [${f.type}] ${f.label}${f.required ? ' (required)' : ''}`)

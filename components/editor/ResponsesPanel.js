@@ -5,7 +5,12 @@ import { useAuth } from '../AuthProvider';
 import { useToast } from '../Toast';
 import { apiFetch, downloadFile, fetchExportBlob } from '@/lib/api';
 import { formatDateTime } from '@/lib/shared';
-import { buildChartsPngBlob, sanitizeExportFilename } from '@/lib/exportReport';
+import {
+  buildChartsPngBlob,
+  buildPdfReportBytes,
+  buildSingleResponsePdfBytes,
+  sanitizeExportFilename,
+} from '@/lib/exportReport';
 import { SummaryView, QuestionView } from './ResponseCharts';
 import IndividualView from './IndividualResponse';
 
@@ -112,6 +117,12 @@ export default function ResponsesPanel({ form, onCountChange }) {
       const name = sanitizeExportFilename(`${form.title || 'form'}_charts`, 'png');
       return { blob, name };
     }
+    if (format === 'pdf' && rows !== null) {
+      const bytes = buildPdfReportBytes(form, rows, { scope });
+      const suffix = scope === 'charts' ? '_charts' : (scope === 'data' ? '_data' : '');
+      const name = sanitizeExportFilename(`${form.title || 'form'}${suffix}`, 'pdf');
+      return { blob: new Blob([bytes], { type: 'application/pdf' }), name };
+    }
     const qs = `format=${format}&scope=${scope}`;
     const ext = format === 'doc' ? 'doc' : format;
     return fetchExportBlob(`/api/forms/${form.id}/export?${qs}`, `responses.${ext}`);
@@ -129,8 +140,8 @@ export default function ResponsesPanel({ form, onCountChange }) {
     }
     setBusy(true);
     try {
-      if (format === 'png') {
-        const { blob, name } = await getFileBlob('png', 'charts');
+      if (format === 'png' || (format === 'pdf' && rows !== null)) {
+        const { blob, name } = await getFileBlob(format, format === 'png' ? 'charts' : scope);
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -197,6 +208,23 @@ export default function ResponsesPanel({ form, onCountChange }) {
     }
     setBusy(true);
     try {
+      if (rows !== null) {
+        const idx = rows.findIndex((r) => r.id === row.id);
+        const displayNum = idx >= 0 ? rows.length - idx : 1;
+        const bytes = buildSingleResponsePdfBytes(form, row, displayNum);
+        const name = sanitizeExportFilename(`${form.title || 'response'}_response_${displayNum}`, 'pdf');
+        const blob = new Blob([bytes], { type: 'application/pdf' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast(`${name} downloaded ✓`, 'success');
+        return;
+      }
       const qs = `format=pdf&rid=${encodeURIComponent(row.id)}`;
       const name = await downloadFile(`/api/forms/${form.id}/export?${qs}`, `response_${row.id}.pdf`);
       toast(`${name || 'response.pdf'} downloaded ✓`, 'success');

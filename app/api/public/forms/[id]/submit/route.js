@@ -49,8 +49,8 @@ export const POST = handle(async (req, ctx) => {
     throw new ApiError(403, 'This form has reached its monthly response limit.');
   }
 
-  // Honeypot: real people never fill the hidden "website" input. Pretend success to bots.
-  if (body.website) return NextResponse.json({ ok: true, message: settings.confirmationMessage });
+  // Honeypot: real people never fill the hidden trap input. Pretend success to bots.
+  if (body.hpTrap) return NextResponse.json({ ok: true, message: settings.confirmationMessage });
 
   // 1) sign-in requirement
   let respondent = null;

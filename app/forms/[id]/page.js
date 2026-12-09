@@ -218,6 +218,9 @@ export default function FormEditorPage() {
           next.scaleMinLabel = next.scaleMinLabel || 'Low';
           next.scaleMaxLabel = next.scaleMaxLabel || 'High';
         }
+        if (type === 'location') {
+          next.locationMode = next.locationMode === 'current_only' ? 'current_only' : 'any';
+        }
         if (type === 'payment') {
           next.upiId = next.upiId ?? '';
           next.payeeName = next.payeeName ?? '';

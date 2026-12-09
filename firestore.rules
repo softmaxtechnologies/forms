@@ -117,7 +117,7 @@ service cloud.firestore {
               : hasActivePlanCapability(request.auth.uid, 'canUseLocalStorageSync')))
         || (resource.data.settings.acceptResponses == true
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['responseCount'])
-          && request.resource.data.responseCount == resource.data.responseCount + 1
+          && request.resource.data.responseCount == resource.data.get('responseCount', 0) + 1
           && canAcceptAnotherResponse(resource.data.ownerId, resource.data.get('responseCount', 0)));
       allow delete: if isAdmin() || (signedIn() && resource.data.ownerId == request.auth.uid);
 
